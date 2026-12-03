@@ -146,6 +146,7 @@ GitHub issues:
 
 | Feature | Covers | GitHub issue |
 |---|---|:---:|
+| [`course_activity_index.feature`](course_activity_index.feature) | The course's `index.php` lists the course's external assignments and links to them | #17, #24 |
 | [`backup_restore.feature`](backup_restore.feature) | Course backup/restore and activity duplication, including that the "is due" calendar event is duplicated/restored correctly | #14, #31 |
 | [`grade_with_manual_completion.feature`](grade_with_manual_completion.feature) | Saving a grade doesn't error when completion tracking is manual | #39 |
 | [`grant_extension_calendar.feature`](grant_extension_calendar.feature) | A per-student due-date override updates their Dashboard "overdue" status | #37 |
