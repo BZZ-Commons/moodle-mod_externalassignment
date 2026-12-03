@@ -1,12 +1,19 @@
 # Builds the installable plugin ZIP and publishes it as a GitHub release.
 # Started by hand: Actions tab > Release > "Run workflow" (choose the branch to release, normally main).
 # Check beforehand that the ci workflow is green for that commit.
+# The tag can be typed in when starting it; it is created on the selected commit if it doesn't exist yet.
 # Moodle's plugin installer needs a single root folder named after the plugin ("externalassignment"),
 # which GitHub's own "Download ZIP" does not provide (GitHub issue #46).
 name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Name of the tag to create for the release (e.g. v1.1.0). Leave empty to use v<release>-<version> from version.php. An existing tag only gets its ZIP replaced.'
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -20,6 +27,8 @@ jobs:
 
       - name: Read the plugin version
         id: plugin
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           release=$(sed -n "s/^\$plugin->release *= *'\([^']*\)'.*/\1/p" version.php)
           version=$(sed -n 's/^\$plugin->version *= *\([0-9.]*\);.*/\1/p' version.php)
@@ -29,7 +38,15 @@ jobs:
           fi
           echo "release=$release" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=v$release-$version" >> "$GITHUB_OUTPUT"
+          tag="$INPUT_TAG"
+          if [ -z "$tag" ]; then
+            tag="v$release-$version"
+          fi
+          if ! git check-ref-format "refs/tags/$tag"; then
+            echo "Invalid tag name: $tag" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "zip=mod_externalassignment_$release.zip" >> "$GITHUB_OUTPUT"
 
       - name: Build the ZIP with the root folder "externalassignment"
