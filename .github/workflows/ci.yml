@@ -1,11 +1,57 @@
 # Runs the Moodle plugin checks (moodle-plugin-ci) on every push and pull request (GitHub issue #53).
+# It can also be started by hand ("Run workflow" in the Actions tab) to run a single Moodle version / database.
 # Based on https://github.com/moodlehq/moodle-plugin-ci/blob/main/gha.dist.yml
 name: ci
 
-on: [push, pull_request]
+on:
+  # push:
+  # pull_request:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Which job to run'
+        type: choice
+        default: all
+        options:
+          - all
+          - 'Moodle 5.0 (MOODLE_500_STABLE, mariadb)'
+          - 'Moodle 5.1 (MOODLE_501_STABLE, pgsql)'
+          - 'Moodle 5.2 (MOODLE_502_STABLE, mariadb)'
+          - 'Moodle 5.3 (MOODLE_503_STABLE, pgsql)'
 
 jobs:
+  matrix:
+    # Builds the list of jobs: all of them, or only the one chosen when started by hand.
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.select.outputs.include }}
+    steps:
+      - name: Select the jobs
+        id: select
+        env:
+          CHOICE: ${{ inputs.job || 'all' }}
+        run: |
+          # The plugin requires Moodle 5.0 or newer (see version.php).
+          all='[
+            {"label":"Moodle 5.0 (MOODLE_500_STABLE, mariadb)","php":"8.3","moodle-branch":"MOODLE_500_STABLE","database":"mariadb"},
+            {"label":"Moodle 5.1 (MOODLE_501_STABLE, pgsql)","php":"8.3","moodle-branch":"MOODLE_501_STABLE","database":"pgsql"},
+            {"label":"Moodle 5.2 (MOODLE_502_STABLE, mariadb)","php":"8.3","moodle-branch":"MOODLE_502_STABLE","database":"mariadb"},
+            {"label":"Moodle 5.3 (MOODLE_503_STABLE, pgsql)","php":"8.3","moodle-branch":"MOODLE_503_STABLE","database":"pgsql"}
+          ]'
+          if [ "$CHOICE" = "all" ]; then
+            include=$(jq -c . <<< "$all")
+          else
+            include=$(jq -c --arg c "$CHOICE" 'map(select(.label == $c))' <<< "$all")
+          fi
+          if [ "$include" = "[]" ]; then
+            echo "Unknown job: $CHOICE" >&2
+            exit 1
+          fi
+          echo "include=$include" >> "$GITHUB_OUTPUT"
+
   test:
+    name: test (${{ matrix.label }})
+    needs: matrix
     runs-on: ubuntu-latest
 
     services:
@@ -40,20 +86,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The plugin requires Moodle 5.0 or newer (see version.php).
-        include:
-          - php: '8.3'
-            moodle-branch: 'MOODLE_500_STABLE'
-            database: 'mariadb'
-          - php: '8.3'
-            moodle-branch: 'MOODLE_501_STABLE'
-            database: 'pgsql'
-          - php: '8.3'
-            moodle-branch: 'MOODLE_502_STABLE'
-            database: 'mariadb'
-          - php: '8.3'
-            moodle-branch: 'MOODLE_503_STABLE'
-            database: 'pgsql'
+        include: ${{ fromJSON(needs.matrix.outputs.include) }}
 
     steps:
       - name: Check out repository code

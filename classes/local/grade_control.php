@@ -218,7 +218,8 @@ class grade_control {
                     $nextuserid = $nextstudentid;
                 }
                 redirect($this->grader_url($nextuserid));
-            } else {  // Display the form.
+            } else {
+                // Display the form.
                 $data->externalgrade = '';
                 $data->manualgrade = '';
                 $data->externallink = '';

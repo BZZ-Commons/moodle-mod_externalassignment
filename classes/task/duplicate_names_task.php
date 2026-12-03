@@ -16,7 +16,6 @@
 
 namespace mod_externalassignment\task;
 
-
 /**
  * Find duplicate external assignment names
  *

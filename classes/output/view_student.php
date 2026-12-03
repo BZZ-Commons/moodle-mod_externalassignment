@@ -24,7 +24,6 @@ use renderable;
 use renderer_base;
 use templatable;
 
-
 /**
  * Renderer for external assignment for students
  *

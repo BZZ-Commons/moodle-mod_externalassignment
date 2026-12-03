@@ -89,7 +89,8 @@ class assign_control {
     public function update_instance(\stdClass $formdata, int $coursemoduleid): bool {
         global $DB;
 
-        if (isset($formdata->completion) && $formdata->completion == 2) { // Completion by grade.
+        // Completion by grade.
+        if (isset($formdata->completion) && $formdata->completion == 2) {
             $formdata->needspassinggrade = 1;
         }
         $assign = new assign($formdata, $this->get_context());
@@ -248,11 +249,13 @@ class assign_control {
         // The duedate column is NOT NULL DEFAULT 0, so "no due date" is 0: such an assignment
         // must not have an "is due" event, it would be dated 1 January 1970 and shown as overdue.
         $hasduedate = !empty($instance->duedate);
-        if ($event->id) {   // Does the event already exists?
+        // Does the event already exist?
+        if ($event->id) {
             $calendarevent = \calendar_event::load($event->id);
             if ($hasduedate) {
                 $calendarevent->update($event, false);
-            } else {    // No more due date, so delete the event
+            } else {
+                // No more due date, so delete the event.
                 // Calendar event is no longer needed.
                 $calendarevent->delete();
             }
