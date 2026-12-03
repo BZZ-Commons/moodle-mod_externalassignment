@@ -44,6 +44,7 @@ use PHPUnit\Framework\Attributes\Group;
 #[CoversMethod(grade_control::class, 'get_next_student_id')]
 #[CoversMethod(grade_control::class, 'grader_url')]
 #[CoversMethod(grade_control::class, 'filter_student_userids')]
+#[CoversMethod(grade_control::class, 'process_feedback')]
 final class grade_control_test extends \advanced_testcase {
     /**
      * Test constructor
@@ -376,5 +377,124 @@ final class grade_control_test extends \advanced_testcase {
             [(int)$student->id],
             $gradecontrol->filter_student_userids([$student->id, $outsider->id, 999999])
         );
+    }
+
+    /**
+     * Creates a course with two external assignments, a student enrolled in the course and a grader.
+     * @return array [course, instance a, instance b, student, teacher]
+     */
+    private function create_two_activities(): array {
+        $course = $this->getDataGenerator()->create_course();
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_externalassignment');
+        $a = $generator->create_instance(['course' => $course->id, 'externalname' => 'ex-a', 'manualgrademax' => 20]);
+        $b = $generator->create_instance(['course' => $course->id, 'externalname' => 'ex-b', 'manualgrademax' => 20]);
+        $student = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($student->id, $course->id, 'student');
+        $teacher = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($teacher->id, $course->id, 'editingteacher');
+        return [$course, $a, $b, $student, $teacher];
+    }
+
+    /**
+     * Submits the grader form of an activity and returns once process_feedback() has redirected.
+     * @param \stdClass $instance the activity the grader is opened on
+     * @param int $userid the student in the URL
+     * @param array $submitted the (possibly forged) form data
+     */
+    private function submit_grader_form(\stdClass $instance, int $userid, array $submitted): void {
+        $context = \context_module::instance($instance->cmid);
+        $gradecontrol = new grade_control($instance->cmid, $context, $userid);
+        \mod_externalassignment\form\grader_form::mock_submit($submitted);
+        ob_start();
+        try {
+            $gradecontrol->process_feedback();
+            $this->fail('process_feedback() should redirect after saving');
+        } catch (\moodle_exception $e) {
+            // Redirects throw in PHPUnit; that is the expected end of a successful save.
+            $this->assertStringContainsString('redirect', $e->errorcode . $e->getMessage());
+        } finally {
+            ob_end_clean();
+        }
+    }
+
+    /**
+     * Regression test for GitHub issue #49: the grader form must write the grade of the student and
+     * activity of the checked page, whatever hidden ids a tampered request posts.
+     */
+    public function test_process_feedback_ignores_forged_ids(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        [, $a, $b, $student, $teacher] = $this->create_two_activities();
+        $other = $this->getDataGenerator()->create_user();
+        $this->getDataGenerator()->enrol_user($other->id, $DB->get_field('course', 'id', ['id' => $b->course]), 'student');
+        $victimid = $DB->insert_record('externalassignment_grades', (object)[
+            'externalassignment' => $b->id, 'userid' => $other->id, 'grader' => 0,
+            'externallink' => 'https://example.com/b', 'externalgrade' => 7, 'manualgrade' => 3,
+        ]);
+        $this->setUser($teacher);
+
+        $this->submit_grader_form($a, (int)$student->id, [
+            'externalgrade' => 1,
+            'externalfeedback' => ['text' => '', 'format' => FORMAT_HTML],
+            'manualgrade' => 15,
+            'manualfeedback' => ['text' => 'Well done', 'format' => FORMAT_HTML],
+            'submitbutton' => 'Save',
+            // Forged values, none of them may be used.
+            'externalassignmentid' => $b->id,
+            'userid' => $other->id,
+            'gradeid' => $victimid,
+        ]);
+
+        $victim = $DB->get_record('externalassignment_grades', ['id' => $victimid]);
+        $this->assertEquals(7, $victim->externalgrade);
+        $this->assertEquals(3, $victim->manualgrade);
+        $this->assertSame('https://example.com/b', $victim->externallink);
+        $this->assertEquals(1, $DB->count_records('externalassignment_grades', ['externalassignment' => $b->id]));
+
+        $saved = $DB->get_record('externalassignment_grades', ['externalassignment' => $a->id, 'userid' => $student->id]);
+        $this->assertNotFalse($saved);
+        $this->assertEquals(15, $saved->manualgrade);
+    }
+
+    /**
+     * Regression test for GitHub issue #51: saving a manual grade must keep the stored external link
+     * unchanged (the old hidden PARAM_ALPHA field corrupted it).
+     */
+    public function test_process_feedback_keeps_the_stored_external_link(): void {
+        global $DB;
+        $this->resetAfterTest(true);
+        [, $a, , $student, $teacher] = $this->create_two_activities();
+        $link = 'https://github.com/org/repo-1?x=1&y=2';
+        $gradeid = $DB->insert_record('externalassignment_grades', (object)[
+            'externalassignment' => $a->id, 'userid' => $student->id, 'grader' => 0,
+            'externallink' => $link, 'externalgrade' => 5, 'manualgrade' => 0,
+        ]);
+        $this->setUser($teacher);
+
+        $this->submit_grader_form($a, (int)$student->id, [
+            'externalgrade' => 5,
+            'externalfeedback' => ['text' => '', 'format' => FORMAT_HTML],
+            'manualgrade' => 9,
+            'manualfeedback' => ['text' => '', 'format' => FORMAT_HTML],
+            'submitbutton' => 'Save',
+            'externallink' => 'javascript:alert(1)',
+        ]);
+
+        $record = $DB->get_record('externalassignment_grades', ['id' => $gradeid]);
+        $this->assertSame($link, $record->externallink);
+        $this->assertEquals(9, $record->manualgrade);
+    }
+
+    /**
+     * Without the grade capability the grader form is refused.
+     */
+    public function test_process_feedback_requires_the_grade_capability(): void {
+        $this->resetAfterTest(true);
+        [, $a, , $student] = $this->create_two_activities();
+        $this->setUser($student);
+        $gradecontrol = new grade_control($a->cmid, \context_module::instance($a->cmid), (int)$student->id);
+
+        $this->expectException(\required_capability_exception::class);
+        $gradecontrol->process_feedback();
     }
 }

@@ -129,7 +129,6 @@ class grade_control {
      * @throws \dml_exception
      * @throws \coding_exception
      * @throws \moodle_exception
-     * @codeCoverageIgnore
      */
     public function process_feedback(): void {
         global $CFG;
