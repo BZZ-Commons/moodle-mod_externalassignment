@@ -43,6 +43,11 @@ jobs:
             exit 1
           fi
           unzip -Z1 "${{ steps.plugin.outputs.zip }}" | grep -qx 'externalassignment/version.php'
+          # Development-only files must not be shipped.
+          if unzip -Z1 "${{ steps.plugin.outputs.zip }}" | grep -E '^externalassignment/(tests|vendor|node_modules|\.github|\.idea)(/|$)'; then
+            echo "The ZIP contains development-only files" >&2
+            exit 1
+          fi
 
       - name: Publish the release
         env:
